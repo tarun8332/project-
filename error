@@ -1,0 +1,67 @@
+ip-10-164-241-54.ec2.internal
+*** Reading remote log from Cloudwatch log_group: airflow-dev-airflow-Task log_stream: dag_id=mendeley-full-ingest-dev/run_id=manual__2026-12-09T09_08_06+00_00/task_id=resolve_run_config/attempt=1.log.
+[2026-12-09, 09:08:19 UTC] {local_task_job_runner.py:120} ▼ Pre task execution logs
+[2026-12-09, 09:08:19 UTC] {taskinstance.py:2076} INFO - Dependencies all met for dep_context=non-requeueable deps ti=<TaskInstance: mendeley-full-ingest-dev.resolve_run_config manual__2026-12-09T09:08:06+00:00 [queued]>
+[2026-12-09, 09:08:19 UTC] {taskinstance.py:2076} INFO - Dependencies all met for dep_context=requeueable deps ti=<TaskInstance: mendeley-full-ingest-dev.resolve_run_config manual__2026-12-09T09:08:06+00:00 [queued]>
+[2026-12-09, 09:08:19 UTC] {taskinstance.py:2306} INFO - Starting attempt 1 of 1
+[2026-12-09, 09:08:19 UTC] {taskinstance.py:2330} INFO - Executing <Task(_PythonDecoratedOperator): resolve_run_config> on 2026-12-09 09:08:06+00:00
+[2026-12-09, 09:08:19 UTC] {standard_task_runner.py:63} INFO - Started process 38556 to run task
+[2026-12-09, 09:08:19 UTC] {standard_task_runner.py:90} INFO - Running: ['airflow', 'tasks', 'run', 'mendeley-full-ingest-dev', 'resolve_run_config', 'manual__2026-12-09T09:08:06+00:00', '--job-id', '73430', '--raw', '--subdir', 'DAGS_FOLDER/search_index/mendeley_full_ingestion.py', '--cfg-path', '/tmp/tmpj6vdrsc6']
+[2026-12-09, 09:08:19 UTC] {standard_task_runner.py:91} INFO - Job 73430: Subtask resolve_run_config
+[2026-12-09, 09:08:19 UTC] {task_command.py:426} INFO - Running <TaskInstance: mendeley-full-ingest-dev.resolve_run_config manual__2026-12-09T09:08:06+00:00 [running]> on host ip-10-164-241-54.ec2.internal
+[2026-12-09, 09:08:19 UTC] {taskinstance.py:2648} INFO - Exporting env vars: AIRFLOW_CTX_DAG_OWNER='airflow' AIRFLOW_CTX_DAG_ID='mendeley-full-ingest-dev' AIRFLOW_CTX_TASK_ID='resolve_run_config' AIRFLOW_CTX_EXECUTION_DATE='2026-12-09T09:08:06+00:00' AIRFLOW_CTX_TRY_NUMBER='1' AIRFLOW_CTX_DAG_RUN_ID='manual__2026-12-09T09:08:06+00:00'
+[2026-12-09, 09:08:19 UTC] {taskinstance.py:430} ▲▲▲ Log group end
+[2026-12-09, 09:08:20 UTC] {taskinstance.py:441} ▼ Post task execution logs
+[2026-12-09, 09:08:20 UTC] {taskinstance.py:2905} ERROR - Task failed with exception
+Traceback (most recent call last):
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/airflow/models/taskinstance.py", line 465, in _execute_task
+    result = _execute_callable(context=context, **execute_callable_kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/airflow/models/taskinstance.py", line 432, in _execute_callable
+    return execute_callable(context=context, **execute_callable_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/airflow/models/baseoperator.py", line 401, in wrapper
+    return func(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/airflow/decorators/base.py", line 265, in execute
+    return_value = super().execute(context)
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/airflow/models/baseoperator.py", line 401, in wrapper
+    return func(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/airflow/operators/python.py", line 235, in execute
+    return_value = self.execute_callable()
+                   ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/airflow/operators/python.py", line 252, in execute_callable
+    return self.python_callable(*self.op_args, **self.op_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/dags/search_index/mendeley_full_ingestion.py", line 255, in resolve_run_config
+    exec_date = find_latest_exec_date(boto3.client("s3"), folder)  # raises a clear error if missing
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/dags/libraries/mendeley_full_ingestion_utils.py", line 53, in find_latest_exec_date
+    folders = list_dated_folders(s3_client, bucket, prefix)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/dags/libraries/mendeley_full_ingestion_utils.py", line 44, in list_dated_folders
+    for page in paginator.paginate(Bucket=bucket, Prefix=prefix, Delimiter="/"):
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/botocore/paginate.py", line 269, in __iter__
+    response = self._make_request(current_kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/botocore/paginate.py", line 357, in _make_request
+    return self._method(**current_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/botocore/client.py", line 565, in _api_call
+    return self._make_api_call(operation_name, kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/airflow/.local/lib/python3.11/site-packages/botocore/client.py", line 1017, in _make_api_call
+    raise error_class(parsed_response, operation_name)
+botocore.exceptions.ClientError: An error occurred (AccessDenied) when calling the ListObjectsV2 operation: User: arn:aws:sts::345339357186:assumed-role/kd-dev-airflow-role/AmazonMWAA-airflow is not authorized to perform: s3:ListBucket on resource: "arn:aws:s3:::com.mendeley.prod.catalogue" because no resource-based policy allows the s3:ListBucket action
+[2026-12-09, 09:08:20 UTC] {taskinstance.py:1206} INFO - Marking task as FAILED. dag_id=mendeley-full-ingest-dev, task_id=resolve_run_config, run_id=manual__2026-12-09T09:08:06+00:00, execution_date=20261209T090806, start_date=20261209T090819, end_date=20261209T090820
+[2026-12-09, 09:08:20 UTC] {logging_mixin.py:188} WARNING - /usr/local/airflow/.local/lib/python3.11/site-packages/airflow/utils/context.py:212 AirflowContextDeprecationWarning: Accessing 'execution_date' from the template is deprecated and will be removed in a future version. Please use 'data_interval_start' or 'logical_date' instead.
+[2026-12-09, 09:08:20 UTC] {baseoperator.py:400} WARNING - SlackWebhookOperator.execute cannot be called outside TaskInstance!
+[2026-12-09, 09:08:20 UTC] {logging_mixin.py:188} WARNING - /usr/local/airflow/.local/lib/python3.11/site-packages/airflow/providers/slack/hooks/slack_webhook.py:42 UserWarning: You cannot override the default channel (chosen by the user who installed your app), username, or icon when you're using Incoming Webhooks to post messages. Instead, these values will always inherit from the associated Slack app configuration. See: https://api.slack.com/messaging/webhooks#advanced_message_formatting. It is possible to change this values only in Legacy Slack Integration Incoming Webhook: https://api.slack.com/legacy/custom-integrations/messaging/webhooks#legacy-customizations
+[2026-12-09, 09:08:20 UTC] {base.py:84} INFO - Using connection ID 'kd_slack_connection_id' for task execution.
+[2026-12-09, 09:08:20 UTC] {new_relic_events.py:266} INFO - Sent New Relic eventType=SaipIndexingAirflowTask
+[2026-12-09, 09:08:20 UTC] {new_relic_events.py:266} INFO - Sent New Relic eventType=SaipIndexingRun
+[2026-12-09, 09:08:20 UTC] {standard_task_runner.py:110} ERROR - Failed to execute job 73430 for task resolve_run_config (An error occurred (AccessDenied) when calling the ListObjectsV2 operation: User: arn:aws:sts::345339357186:assumed-role/kd-dev-airflow-role/AmazonMWAA-airflow is not authorized to perform: s3:ListBucket on resource: "arn:aws:s3:::com.mendeley.prod.catalogue" because no resource-based policy allows the s3:ListBucket action; 38556)
+[2026-12-09, 09:08:21 UTC] {local_task_job_runner.py:240} INFO - Task exited with return code 1
+[2026-12-09, 09:08:21 UTC] {local_task_job_runner.py:222} ▲▲▲ Log group end
