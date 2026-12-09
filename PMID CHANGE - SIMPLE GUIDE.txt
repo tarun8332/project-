@@ -1,0 +1,294 @@
+PMID CHANGE - SIMPLE GUIDE
+==========================
+
+Goal: store PubMed IDs (PMID) in Postgres the same way as DOI and PII.
+Source: the ANI parquet already has a "pmid" column. The code already
+filters to MEDL/SCOPUS works (same as search).
+Nothing here has been run. Line numbers are not given; find the text.
+
+
+PART 1 - WHAT TO CHANGE
+=======================
+
+1) SCHEMA  (saip-postgresql-schema repo, and resources/postgres/schema.sql)
+   a. In the identifier_type list add 'PMID':
+        'DOI','EID','ISBN','ISSN','Identifier','JID','ORCID','PII','PMID','SGR',
+        'ScopusAuthorId','ScopusInstitutionId'
+   b. After that DO $$ ... END $$; block add this line (for databases
+      that already have the type):
+        ALTER TYPE identifier_type ADD VALUE IF NOT EXISTS 'PMID';
+      Run it once on each database: dev, then staging, then prod.
+
+
+2) get_core_abstracts_job.py
+   a. In get_initial_df, after  StructField("pii", StringType()),  add:
+        StructField("pmid", StringType()),
+
+   b. After the function get_df_pii add:
+
+        def get_df_pmid_filtered(df):
+            return df.withColumn("pmid", f.trim(f.col("pmid"))).filter('pmid is not null and pmid <> ""')
+
+
+        def get_df_pmid_identifies_work(df):
+            return get_df_pmid_filtered(df).select("pmid", "sgr").distinct()
+
+
+        def get_df_pmid(df):
+            return (
+                get_df_pmid_filtered(df)
+                .select("pmid")
+                .distinct()
+                .withColumn("pmid2", f.col("pmid"))
+                .select("pmid2", "pmid")
+            )
+
+   c. In generate_csvs, after the lines  df_pii = ...  and
+      df_pii_identifies_work = ...  add:
+
+        df_pmid = get_df_pmid(df_scopus_content)
+        df_pmid_identifies_work = get_df_pmid_identifies_work(df_scopus_content)
+
+   d. In generate_csvs, after the two  df_pii...write.parquet  lines add:
+
+        df_pmid.write.parquet(output_path + "pmid", mode="overwrite")
+        df_pmid_identifies_work.write.parquet(output_path + "pmid_identifies_work", mode="overwrite")
+
+
+3) get_inferred_job.py
+   a. After the block that writes  output_path + "pii"  add:
+
+        read_entity(spark, input_path, "pmid").select(
+            f.col("pmid2").alias("id"),
+            f.col("pmid").alias("identifier"),
+        ).distinct().write.parquet(output_path + "pmid", mode="overwrite")
+
+   b. After the block that writes  output_path + "pii_identifies_work"  add:
+
+        read_entity(spark, input_path, "pmid_identifies_work").select(
+            f.col("sgr").alias("work_id"),
+            f.col("pmid").alias("identifier_id"),
+        ).distinct().write.parquet(output_path + "pmid_identifies_work", mode="overwrite")
+
+
+4) clean_up_bad_data_job.py   (two small additions)
+   If IDENTIFIER_FOLDERS is a list:
+        IDENTIFIER_FOLDERS = ["doi", "pii", "issn", "isbn", "orcid", "pmid"]
+   If it is a dict, add this line next to the "pii" line:
+        "pmid": ("pmid", "pmid2"),
+   In RELATIONSHIP_FOLDERS, next to the "pii_identifies_work" line add:
+        "pmid_identifies_work": "pmid",
+
+
+5) resources/postgres/load_manifest.json   (full load)
+   a. In public.identifier "sources", after the "pii" line add:
+        {"folder": "pmid", "set_type": "PMID"},
+   b. In public.identifies_work "sources", after "pii_identifies_work"
+      add a comma and:
+        {"folder": "pmid_identifies_work"}
+
+
+6) resources/postgres/delta_load_manifest.json   (delta load)
+   a. In public.identifier "sources", after the "pii" block add:
+        {
+          "folder": "pmid",
+          "set_type": "PMID"
+        },
+   b. In public.identifies_work "sources", after the "pii_identifies_work"
+      block add a comma and:
+        {
+          "folder": "pmid_identifies_work"
+        }
+
+
+7) graph_utils.py   (needed so the daily delta includes PMIDs)
+   a. After the line  query_add_update_pii = ...  add:
+        query_add_update_pmid = "MERGE (n:PMID:Identifier {ID:event.Id}) SET n.identifier = event.identifier ;"
+
+   b. After the all_entities.append block whose "entity" is "pii" add:
+        all_entities.append(
+            {
+                "entity": "pmid",
+                "query_add_update": query_add_update_pmid,
+                "query_delete": query_delete_identifier,
+                "schema": schema_identifier,
+                "is_node": True,
+                "node_id_column_one": "id",
+                "node_id_column_two": None,
+            }
+        )
+
+   c. After the all_entities.append block whose "entity" is
+      "pii_identifies_work" add:
+        all_entities.append(
+            {
+                "entity": "pmid_identifies_work",
+                "query_add_update": query_add_update_identifier_identifies_work,
+                "query_delete": query_delete_identifier_identifies_work,
+                "schema": schema_identifies_work,
+                "is_node": False,
+                "node_id_column_one": "work_id",
+                "node_id_column_two": "identifier_id",
+            }
+        )
+
+After editing: upload the changed scripts and both manifests to S3, then
+run the steps in Part 2.
+
+One risk to check first: identifier.id is the key across ALL identifier
+types, and clean_up_bad_data_job drops an id found in more than one type.
+A PMID (digits) could equal an ISSN without a hyphen. If the clean-up log
+reports PMID rows dropped, tell me and we switch the id to "PMID:<number>".
+
+
+PART 2 - HOW TO RUN
+===================
+
+Same commands in every environment. Only the SETTINGS block changes.
+Order: DEV first, then STAGING, then PROD (prod only after the Graph team
+has validated staging).
+
+SETTINGS (fill in once per environment)
+---------------------------------------
+                 DEV                                   STAGING        PROD
+ENV              dev                                   <fill>         <fill>
+DB host          shared-graph-postgres-cluster-        <fill>         <fill>
+                 us-east-1-dev-1.ci0hbp4dd4vw.
+                 us-east-1.rds.amazonaws.com
+DB name          graph_blue (your last run)            <fill>         <fill>
+DB user          ingest                                ingest         ingest
+Data bucket      s3://kd-hydration-data-345339357186   <fill>         <fill>
+Script bucket    s3://kd-nonprod-emr-steps-scripts     <fill>         <fill>
+
+Put the chosen column into these variables, on the EMR master node:
+
+    SCRIPTS=<script bucket>/postgres-emr-scripts
+    RES=<script bucket>/resources/postgres
+    DATA=<data bucket>
+    ENV=<ENV>
+    BASE=$DATA/postgres/postgres_ingest/$ENV
+    DATE=<yyyymmdd of the ANI data>
+    STAGE="--conf spark.yarn.stagingDir=$DATA/spark-staging"
+    PKGS="org.postgresql:postgresql:42.7.3,software.amazon.jdbc:aws-advanced-jdbc-wrapper:2.5.6,software.amazon.awssdk:rds:2.25.60"
+    DB="--db_host <DB host> --db_name <DB name> --db_user ingest --iam_auth --ssl_mode require"
+    TEMP=$BASE/fullingestcsvstempparquet/
+    NEW=$BASE/fullingestcsvsparquet/$DATE/
+
+The script folder names (postgres_scripts/, rds_scripts/) and the temp
+folder name are from your last command and the Neo4j DAGs. Check them
+with  aws s3 ls $SCRIPTS/  and fix any that differ.
+
+
+FULL INGESTION  (rebuilds and reloads everything; hours)
+--------------------------------------------------------
+F1. Create/update the schema (also adds PMID to the enum):
+
+    spark-submit --deploy-mode cluster $STAGE \
+      $SCRIPTS/postgres_scripts/get_pre_load_ingest_schema.py \
+      $DB --schema_path $RES/schema.sql
+
+F2. Run all producers:
+
+    for pair in \
+      get_dummy_abstracts_job:s3://sccontent-ani-dummy-storage-view-parsed-parquet-prod/$DATE/ \
+      get_authors_job:s3://sccontent-apr-storage-view-parsed-parquet-prod/$DATE/ \
+      get_person_redirection_job:s3://sccontent-apr-history-parquet-prod/$DATE/ \
+      get_sources_job:s3://sccontent-parsed-source-parquet-prod/ \
+      get_sdgs_job:s3://rdp-concept-business-prod-us-east-2/ \
+      get_orgDB_job:s3://orgdomain-datasets-ipr-ihr/ \
+      get_ipr_fields_job:s3://sccontent-ipr-storage-view-parsed-parquet-prod/$DATE/ \
+      get_awards_job:s3://aws-rap-fca-hydra-prod-prod-live-data-reports/ \
+      get_core_abstracts_job:s3://sccontent-ani-storage-view-parsed-parquet-prod/$DATE/ ; do
+        job=${pair%%:*}; input=${pair#*:}
+        spark-submit --deploy-mode cluster $STAGE \
+          --py-files $SCRIPTS/postgres_scripts/graph_utils.py \
+          $SCRIPTS/postgres_scripts/$job.py \
+          --input_path $input --output_path_temp $TEMP
+    done
+
+    spark-submit --deploy-mode cluster $STAGE \
+      --py-files $SCRIPTS/postgres_scripts/graph_utils.py \
+      $SCRIPTS/postgres_scripts/get_asjc_concepts_job.py \
+      --output_path_temp $TEMP --concepts_path $RES/asjc_concepts.json
+
+F3. Clean up and build the final folder. Run these two:
+
+    spark-submit --deploy-mode cluster $STAGE \
+      --py-files $SCRIPTS/postgres_scripts/graph_utils.py \
+      $SCRIPTS/postgres_scripts/clean_up_bad_data_job.py \
+      --output_path_temp $TEMP
+
+    spark-submit --deploy-mode cluster $STAGE \
+      --py-files $SCRIPTS/postgres_scripts/graph_utils.py \
+      $SCRIPTS/postgres_scripts/get_inferred_job.py \
+      --output_path_temp $TEMP --output_path $NEW
+
+    (If your clean_up_bad_data_job takes --output_path and reads the FINAL
+    folder, run get_inferred_job first, then clean up with
+    --output_path $NEW.)
+
+F4. Load all tables:
+
+    spark-submit --deploy-mode cluster --packages $PKGS $STAGE \
+      $SCRIPTS/rds_scripts/parquet_to_rds_job.py \
+      --manifest $RES/load_manifest.json --base_path $NEW $DB
+
+F5. Finish (keys, foreign keys, indexes, vacuum):
+
+    spark-submit --deploy-mode cluster $STAGE \
+      $SCRIPTS/postgres_scripts/get_post_load_ingest_schema.py $DB
+
+
+DELTA  (loads only what changed since the previous run)
+-------------------------------------------------------
+Extra variables:
+    OLD=$BASE/fullingestcsvsparquet/<date of the previous run>/
+    DELTA=$BASE/deltas/$DATE/
+
+D1. Run the producers for today: the same loop and ASJC command as F2.
+    (The temp folder must hold a complete set for $DATE. If only
+    get_core_abstracts_job is re-run, the others must still be there
+    from a complete run for the same date.)
+
+D2. Clean up and build today's final folder: the same two commands as F3.
+
+D3. Work out the differences between yesterday and today:
+
+    spark-submit --deploy-mode cluster $STAGE \
+      --py-files $SCRIPTS/postgres_scripts/graph_utils.py \
+      $SCRIPTS/postgres_scripts/get_deltas_job.py \
+      --output_path $NEW --output_path_old $OLD --delta_path $DELTA
+
+D4. Apply them to Postgres:
+
+    spark-submit --deploy-mode cluster --packages $PKGS $STAGE \
+      $SCRIPTS/rds_scripts/parquet_delta_to_rds_job.py \
+      --manifest $RES/delta_load_manifest.json \
+      --add_updates_base $DELTA/add-updates/ \
+      --deletes_base $DELTA/deletes/ $DB
+
+D5. Note $DATE as the "last run" so tomorrow's OLD is today's NEW (the
+    Neo4j DAG does this with SSM parameters; do the same for Postgres).
+
+The FIRST delta after this change loads every PMID (the previous run has
+none), so it is much bigger than a normal day.
+
+
+CHECK AFTER EITHER RUN
+----------------------
+1. Works with a PMID (compare with the search index count):
+
+    SELECT count(DISTINCT iw.work_id) FROM identifies_work iw
+    JOIN identifier i ON i.id = iw.identifier_id WHERE i.type = 'PMID';
+
+2. A PMID shared by several works is kept (must return rows if any exist):
+
+    SELECT i.identifier, count(*) FROM identifies_work iw
+    JOIN identifier i ON i.id = iw.identifier_id WHERE i.type = 'PMID'
+    GROUP BY i.identifier HAVING count(*) > 1 LIMIT 20;
+
+3. No PMID rows without a work (must be 0):
+
+    SELECT count(*) FROM identifier i
+    LEFT JOIN identifies_work iw ON iw.identifier_id = i.id
+    WHERE i.type = 'PMID' AND iw.work_id IS NULL;
