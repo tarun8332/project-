@@ -1,0 +1,20 @@
+Lighthouse needs to look up works by PubMed ID. Today that goes through a Shared Search call. We plan to serve it as a standard identifier lookup in the Graph, like DOI or PII. The Graph's Postgres data doesn't contain PubMed IDs yet, although they exist in the source data and are already in the search and hydration stores.
+
+Related: SGRAPH-686
+
+Scope
+Add PMID as an identifier type in the Postgres schema (saip-postgresql-schema).
+
+Load PubMed IDs for all works that have one, and link each to its work, the same way DOI and PII are stored.
+
+Cover the same population as search (MEDLINE and Scopus works).
+
+Acceptance criteria
+The number of works with a PubMed ID in Postgres matches the search index.
+
+Works with no PubMed ID have no rows, and a PubMed ID that maps to more than one work is kept, not dropped.
+
+The change is applied to the staging database first. Production follows once the Graph team has validated it.
+
+Dependencies
+The Graph team's change (work lookup by PubMed ID) and Lighthouse's query change both start after this is done.
